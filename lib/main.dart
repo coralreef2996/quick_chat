@@ -27,8 +27,29 @@ class MyApp extends StatelessWidget {
       child: MaterialApp(
         title: '簡易連絡',
         theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(seedColor: Colors.green),
+          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF52000A)),
           useMaterial3: true,
+          appBarTheme: const AppBarTheme(
+            backgroundColor: Colors.white,
+            surfaceTintColor: Colors.white,
+            foregroundColor: Color(0xFF1A1A1A),
+            elevation: 0,
+            toolbarHeight: 56.0,
+            centerTitle: true,
+            titleTextStyle: TextStyle(
+              color: Color(0xFF1A1A1A),
+              fontSize: 20.0,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          elevatedButtonTheme: ElevatedButtonThemeData(
+            style: ElevatedButton.styleFrom(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16.0),
+              ),
+              elevation: 2,
+            ),
+          ),
         ),
         // トップページとしてユーザー一覧画面を設定
         home: const LoginScreen(
@@ -58,6 +79,7 @@ class Message {
   final DateTime timestamp; // 送信された時間
   final List<String>? options; // 質問メッセージの場合に表示する回答の選択肢
   final String? selectedOption; // すでに選択された回答がある場合に保持
+  final int? intensityPercent; // 感情強調バー使用時の強度（%）。null=強調バー未使用
 
   Message({
     required this.id,
@@ -66,6 +88,7 @@ class Message {
     required this.timestamp,
     this.options,
     this.selectedOption,
+    this.intensityPercent,
   });
 
   // メッセージの一部のデータだけを書き換えた新しいオブジェクトを作るためのメソッド
@@ -77,6 +100,7 @@ class Message {
     DateTime? timestamp,
     List<String>? options,
     String? selectedOption,
+    int? intensityPercent,
   }) {
     return Message(
       id: id ?? this.id,
@@ -85,6 +109,7 @@ class Message {
       timestamp: timestamp ?? this.timestamp,
       options: options ?? this.options,
       selectedOption: selectedOption ?? this.selectedOption,
+      intensityPercent: intensityPercent ?? this.intensityPercent,
     );
   }
 }
@@ -166,13 +191,14 @@ class ChatProvider with ChangeNotifier {
 
   /// 新しいメッセージを送信(リストに追加)します
   /// [text] 送信する本文, [options] 質問の場合の選択肢
-  void sendMessage(String text, {List<String>? options}) {
+  void sendMessage(String text, {List<String>? options, int? intensityPercent}) {
     final message = Message(
       id: const Uuid().v4(), // 重複しないユニークなIDを自動生成
       text: text,
       senderType: _currentMode,
       timestamp: DateTime.now(),
       options: options,
+      intensityPercent: intensityPercent,
     );
     _messages.add(message);
     notifyListeners(); // リストが増えたので画面を更新します
@@ -252,112 +278,238 @@ class ChatProvider with ChangeNotifier {
 // ==========================================
 
 // ==========================================
+// 画面共通ヘッダー（設定・使い方）
+// ==========================================
+Widget buildQuickChatUserHeader(BuildContext context) {
+  return Padding(
+    padding: const EdgeInsets.only(top: 12.0, left: 16.0, right: 16.0, bottom: 12.0),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        OutlinedButton.icon(
+          onPressed: () {},
+          style: OutlinedButton.styleFrom(
+            backgroundColor: Colors.white,
+            foregroundColor: const Color(0xFF52000A),
+            side: BorderSide(color: const Color(0xFF52000A).withValues(alpha: 0.5)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.0)),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          ),
+          icon: const Icon(Icons.settings, size: 18),
+          label: const Text('設定'),
+        ),
+        PopupMenuButton<String>(
+          color: Colors.white,
+          surfaceTintColor: Colors.white,
+          onSelected: (String value) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                backgroundColor: const Color(0xFF52000A),
+                content: Text('$value が選択されました', style: const TextStyle(color: Colors.white)),
+                duration: const Duration(seconds: 2),
+              ),
+            );
+          },
+          itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+            const PopupMenuItem<String>(
+              value: '使い方１',
+              child: Text('使い方１', style: TextStyle(color: Color(0xFF52000A))),
+            ),
+            const PopupMenuItem<String>(
+              value: '使い方２',
+              child: Text('使い方２', style: TextStyle(color: Color(0xFF52000A))),
+            ),
+            const PopupMenuItem<String>(
+              value: '使い方３',
+              child: Text('使い方３', style: TextStyle(color: Color(0xFF52000A))),
+            ),
+          ],
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16.0),
+              border: Border.all(color: const Color(0xFF52000A).withValues(alpha: 0.5)),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.help_outline, size: 18, color: Color(0xFF52000A)),
+                SizedBox(width: 6),
+                Text('使い方', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF52000A))),
+                SizedBox(width: 4),
+                Icon(Icons.arrow_drop_down, size: 18, color: Color(0xFF52000A)),
+              ],
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+// ==========================================
 // 画面（Screens）(アプリの各ページ)
 // ==========================================
 
-/// ユーザー一覧画面（アプリを起動して最初に表示される「表紙」のような画面）
+/// 連絡先一覧画面（事業所単位で連絡先を表示する「表紙」のような画面）
 class UserListScreen extends StatelessWidget {
   const UserListScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    // 表示するためのダミーデータ（本来はサーバーなどから取得します）
-    final users = [
+    // 連絡相手を作業・目的単位に設定したダミーデータ
+    final facilities = [
       {
-        'name': '田中 太郎',
-        'message': '今日は天気が良いですね。散歩に行きたいです。',
+        'name': 'イラストの疑問',
+        'message': '作業やイラストについての質問・疑問はこちら',
         'time': DateTime.now().subtract(const Duration(minutes: 5)),
+        'icon': Icons.palette,
+        'color': Colors.purple,
       },
       {
-        'name': '佐藤 花子',
-        'message': 'ありがとうございます。助かりました。',
-        'time': DateTime.now().subtract(const Duration(minutes: 15)),
-      },
-      {
-        'name': '鈴木 一郎',
-        'message': '体調が少し悪いです。休憩したいです。',
+        'name': '相談窓口',
+        'message': '悩みや相談ごとがあればこちらへどうぞ。',
         'time': DateTime.now().subtract(const Duration(hours: 1)),
+        'icon': Icons.support_agent,
+        'color': Colors.blue,
       },
       {
-        'name': '高橋 美咲',
-        'message': 'はい、わかりました。よろしくお願いします。',
+        'name': '緊急連絡',
+        'message': '緊急時はこちらにご連絡ください。',
         'time': DateTime.now().subtract(const Duration(hours: 2)),
+        'icon': Icons.emergency,
+        'color': Colors.red,
+      },
+      {
+        'name': '帰宅前',
+        'message': '帰宅前の確認や連絡はこちらから行えます。',
+        'time': DateTime.now().subtract(const Duration(minutes: 30)),
+        'icon': Icons.home,
+        'color': Colors.green,
+      },
+      {
+        'name': '体調悪化時',
+        'message': '気分が悪い、体調がすぐれないときはこちら。',
+        'time': DateTime.now().subtract(const Duration(minutes: 15)),
+        'icon': Icons.sick,
+        'color': Colors.orange,
       },
     ];
 
     final timeFormat = DateFormat('HH:mm');
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(
+              builder: (context) => const LoginScreen(
+                appName: '簡易連絡',
+                originalHome: UserListScreen(),
+              ),
+            ),
+          );
+        }
+      },
+      child: Scaffold(
       appBar: AppBar(
-        title: const Text('ユーザー一覧'),
+        title: const Text(
+          '簡易連絡',
+          style: TextStyle(
+            color: Color(0xFF1A1A1A),
+            fontSize: 20.0,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        toolbarHeight: 56.0,
         backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        foregroundColor: const Color(0xFF1A1A1A),
+        elevation: 0,
+        centerTitle: true,
       ),
       body: Container(
         decoration: const BoxDecoration(
-          // 背景にピンク系のグラデーションをかけて柔らかい雰囲気にします
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [Color(0xFFFFFFFF), Color(0xFFFFBFDF)],
           ),
         ),
-        child: ListView.builder(
-          itemCount: users.length,
-          itemBuilder: (context, index) {
-            final user = users[index];
-            final message = user['message'] as String;
-            // メッセージが長すぎる場合は、28文字で切って「…」を付け足します
-            final displayMessage =
-                message.length > 28 ? '${message.substring(0, 28)}…' : message;
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            // 「設定」「使い方」トップヘッダー (管理者カラー: #52000A) - スクロールで上に隠れる
+            SliverToBoxAdapter(
+              child: buildQuickChatUserHeader(context),
+            ),
+            SliverList(
+              delegate: SliverChildBuilderDelegate(
+                (context, index) {
+                  final facility = facilities[index];
+                  final message = facility['message'] as String;
+                  // メッセージが長すぎる場合は、28文字で切って「…」を付け足します
+                  final displayMessage =
+                      message.length > 28 ? '${message.substring(0, 28)}…' : message;
+                  final iconData = facility['icon'] as IconData;
+                  final iconColor = facility['color'] as MaterialColor;
 
-            return Card(
-              color: Colors.white,
-              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              elevation: 2,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: ListTile(
-                contentPadding: const EdgeInsets.all(16),
-                leading: CircleAvatar(
-                  backgroundColor: Colors.blue[100],
-                  child: Text(
-                    (user['name'] as String).substring(0, 1),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: Colors.blue,
+                  return Card(
+                    color: Colors.white,
+                    margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    elevation: 2,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                  ),
-                ),
-                title: Text(
-                  user['name'] as String,
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                subtitle: Padding(
-                  padding: const EdgeInsets.only(top: 4.0),
-                  child: Text(
-                    displayMessage,
-                    style: const TextStyle(color: Colors.black87),
-                  ),
-                ),
-                trailing: Text(
-                  timeFormat.format(user['time'] as DateTime),
-                  style: const TextStyle(fontSize: 12, color: Colors.grey),
-                ),
-                onTap: () {
-                  // カードをタップしたら個別チャット画面（ChatScreen）に切り替えます
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (context) => const ChatScreen()),
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.all(16),
+                      leading: CircleAvatar(
+                        backgroundColor: iconColor.withValues(alpha: 0.15),
+                        child: Icon(
+                          iconData,
+                          color: iconColor,
+                        ),
+                      ),
+                      title: Text(
+                        facility['name'] as String,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      subtitle: Padding(
+                        padding: const EdgeInsets.only(top: 4.0),
+                        child: Text(
+                          displayMessage,
+                          style: const TextStyle(color: Colors.black87),
+                        ),
+                      ),
+                      trailing: Text(
+                        timeFormat.format(facility['time'] as DateTime),
+                        style: const TextStyle(fontSize: 12, color: Colors.grey),
+                      ),
+                      onTap: () {
+                        // カードをタップしたら個別チャット画面（ChatScreen）に切り替えます
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (context) => const ChatScreen()),
+                        );
+                      },
+                    ),
                   );
                 },
+                childCount: facilities.length,
               ),
-            );
-          },
+            ),
+            const SliverToBoxAdapter(
+              child: SizedBox(height: 24),
+            ),
+          ],
         ),
       ),
-    );
-  }
+),
+);
+}
 }
 
 /// メッセージのやり取りを行うメイン画面
@@ -407,8 +559,20 @@ class _ChatScreenState extends State<ChatScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('簡易連絡'),
+        title: const Text(
+          '簡易連絡',
+          style: TextStyle(
+            color: Color(0xFF1A1A1A),
+            fontSize: 20.0,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        toolbarHeight: 56.0,
         backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        foregroundColor: const Color(0xFF1A1A1A),
+        elevation: 0,
+        centerTitle: true,
         actions: [
           // 画面右上のモード切り替えスイッチ
           Row(
@@ -418,6 +582,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 style: const TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 13,
+                  color: Color(0xFF1A1A1A),
                 ),
               ),
               Switch(
@@ -425,9 +590,8 @@ class _ChatScreenState extends State<ChatScreen> {
                 onChanged: (_) {
                   context.read<ChatProvider>().toggleMode();
                 },
-                activeThumbColor: Colors.blue,
-                inactiveThumbColor: Colors.green,
-                inactiveTrackColor: Colors.green[100],
+                activeThumbColor: const Color(0xFF52000A),
+                inactiveThumbColor: Colors.grey,
               ),
             ],
           ),
@@ -443,40 +607,28 @@ class _ChatScreenState extends State<ChatScreen> {
             colors: [Color(0xFFFFFFFF), Color(0xFFFFBFDF)],
           ),
         ),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            // キーボード表示時に画面が潰れないよう、メッセージエリアの高さを動的に決めます
-            // 少なくとも画面の6割程度はメッセージが見えるように計算しています
-            final messageListHeight = (constraints.maxHeight * 0.6).clamp(
-              300.0,
-              600.0,
-            );
-
-            return SingleChildScrollView(
-              // メッセージと入力欄を一つのスクロールエリアにまとめます
-              child: Column(
-                children: [
-                  // --- 1. メッセージ表示エリア ---
-                  SizedBox(
-                    height: messageListHeight,
-                    child: ListView.builder(
-                      controller: _scrollController,
-                      padding: const EdgeInsets.all(16),
-                      itemCount: messages.length,
-                      itemBuilder: (context, index) {
-                        return ChatBubble(message: messages[index]);
-                      },
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  // --- 2. 各モードに応じた入力エリア ---
-                  currentMode == SenderType.respondent
-                      ? const RespondentInput()
-                      : const QuestionerInput(),
-                ],
+        child: Column(
+          children: [
+            // --- 1. メッセージ表示エリア (入力エリアの伸縮に合わせて上部領域が動的に伸び縮み) ---
+            Expanded(
+              child: ListView.builder(
+                controller: _scrollController,
+                padding: const EdgeInsets.only(top: 0.0, left: 16.0, right: 16.0, bottom: 16.0),
+                itemCount: messages.length + 1,
+                itemBuilder: (context, index) {
+                  if (index == 0) {
+                    return buildQuickChatUserHeader(context);
+                  }
+                  return ChatBubble(message: messages[index - 1]);
+                },
               ),
-            );
-          },
+            ),
+            const Divider(height: 1),
+            // --- 2. 各モードに応じた入力エリア (上方向へ伸びるアニメーション) ---
+            currentMode == SenderType.respondent
+                ? const RespondentInput()
+                : const QuestionerInput(),
+          ],
         ),
       ),
     );
@@ -493,7 +645,22 @@ class QuestionListScreen extends StatelessWidget {
     final savedQuestions = context.watch<ChatProvider>().savedQuestions;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('質問一覧'), backgroundColor: Colors.white),
+      appBar: AppBar(
+        title: const Text(
+          '質問一覧',
+          style: TextStyle(
+            color: Color(0xFF1A1A1A),
+            fontSize: 20.0,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        toolbarHeight: 56.0,
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        foregroundColor: const Color(0xFF1A1A1A),
+        elevation: 0,
+        centerTitle: true,
+      ),
       body: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
@@ -502,108 +669,114 @@ class QuestionListScreen extends StatelessWidget {
             colors: [Color(0xFFFFFFFF), Color(0xFFFFBFDF)],
           ),
         ),
-        child: Column(
-          children: [
-            // --- 新しく質問を作るためのボタン ---
-            Container(
-              padding: const EdgeInsets.all(16),
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => const CreateQuestionScreen(),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.add),
-                label: const Text('新規作成'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blue,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  elevation: 2,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: Column(
+            children: [
+              buildQuickChatUserHeader(context),
+              // --- 新しく質問を作るためのボタン ---
+              Container(
+                padding: const EdgeInsets.all(16),
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => const CreateQuestionScreen(),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.add),
+                  label: const Text('新規作成'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.blue,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    elevation: 2,
+                  ),
                 ),
               ),
-            ),
-            const Divider(height: 1),
-            // --- 保存されている質問を一枚ずつのカードにして表示します ---
-            Expanded(
-              child:
-                  savedQuestions.isEmpty
-                      ? const Center(
-                        child: Text(
-                          '保存された質問がありません',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.grey),
-                        ),
-                      )
-                      : ListView.builder(
-                        padding: const EdgeInsets.all(16),
-                        itemCount: savedQuestions.length,
-                        itemBuilder: (context, index) {
-                          final question = savedQuestions[index];
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 12),
-                            child: Padding(
-                              padding: const EdgeInsets.all(16.0),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+              const Divider(height: 1),
+              // --- 保存されている質問を一枚ずつのカードにして表示します ---
+              savedQuestions.isEmpty
+                  ? const Padding(
+                    padding: EdgeInsets.all(32.0),
+                    child: Center(
+                      child: Text(
+                        '保存された質問がありません',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.grey),
+                      ),
+                    ),
+                  )
+                  : ListView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(16),
+                    itemCount: savedQuestions.length,
+                    itemBuilder: (context, index) {
+                      final question = savedQuestions[index];
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        child: Padding(
+                          padding: const EdgeInsets.all(16.0),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                question.text,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 16,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              // 選択肢をタグ(Chip)のように並べます
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children:
+                                    question.options
+                                        .map(
+                                          (option) => Chip(
+                                            label: Text(option),
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                          ),
+                                        )
+                                        .toList(),
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
                                 children: [
-                                  Text(
-                                    question.text,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 16,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  // 選択肢をタグ(Chip)のように並べます
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 8,
-                                    children:
-                                        question.options
-                                            .map(
-                                              (option) => Chip(
-                                                label: Text(option),
-                                                visualDensity:
-                                                    VisualDensity.compact,
-                                              ),
-                                            )
-                                            .toList(),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.end,
-                                    children: [
-                                      TextButton.icon(
-                                        onPressed: () {
-                                          Navigator.push(
-                                            context,
-                                            MaterialPageRoute(
-                                              builder:
-                                                  (context) =>
-                                                      EditQuestionScreen(
-                                                        question: question,
-                                                      ),
-                                            ),
-                                          );
-                                        },
-                                        icon: const Icon(Icons.edit, size: 18),
-                                        label: const Text('編集'),
-                                      ),
-                                    ],
+                                  TextButton.icon(
+                                    onPressed: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder:
+                                              (context) =>
+                                                  EditQuestionScreen(
+                                                    question: question,
+                                                  ),
+                                        ),
+                                      );
+                                    },
+                                    icon: const Icon(Icons.edit, size: 18),
+                                    label: const Text('編集'),
                                   ),
                                 ],
                               ),
-                            ),
-                          );
-                        },
-                      ),
-            ),
-          ],
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+            ],
+          ),
         ),
       ),
     );
@@ -673,7 +846,22 @@ class _CreateQuestionScreenState extends State<CreateQuestionScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('質問を作成'), backgroundColor: Colors.white),
+      appBar: AppBar(
+        title: const Text(
+          '質問を作成',
+          style: TextStyle(
+            color: Color(0xFF1A1A1A),
+            fontSize: 20.0,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        toolbarHeight: 56.0,
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        foregroundColor: const Color(0xFF1A1A1A),
+        elevation: 0,
+        centerTitle: true,
+      ),
       body: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
@@ -682,97 +870,104 @@ class _CreateQuestionScreenState extends State<CreateQuestionScreen> {
             colors: [Color(0xFFFFFFFF), Color(0xFFFFBFDF)],
           ),
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(16.0),
+        child: SingleChildScrollView(
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // 質問本文の入力
-              TextField(
-                controller: _questionController,
-                decoration: const InputDecoration(
-                  labelText: '質問内容 (例: 体調が悪いですか？)',
-                  border: OutlineInputBorder(),
-                  fillColor: Colors.white,
-                  filled: true,
-                ),
-                maxLines: 2,
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                '回答の選択肢:',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-              ),
-              const SizedBox(height: 8),
-              // 選択肢の入力欄を動的にリスト表示
-              Expanded(
-                child: ListView.builder(
-                  itemCount: _optionControllers.length + 1,
-                  itemBuilder: (context, index) {
-                    // 最後は「＋追加」ボタン
-                    if (index == _optionControllers.length) {
-                      return Padding(
-                        padding: const EdgeInsets.only(top: 8.0),
-                        child: OutlinedButton.icon(
-                          onPressed: _addOption,
-                          icon: const Icon(Icons.add),
-                          label: const Text('選択肢を追加'),
-                        ),
-                      );
-                    }
-                    // 各選択肢の入力欄と削除ボタン
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 8.0),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _optionControllers[index],
-                              decoration: InputDecoration(
-                                labelText: '選択肢 ${index + 1}',
-                                border: const OutlineInputBorder(),
-                                fillColor: Colors.white,
-                                filled: true,
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
+              buildQuickChatUserHeader(context),
+              Padding(
+                padding: const EdgeInsets.all(16.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // 質問本文の入力
+                    TextField(
+                      controller: _questionController,
+                      decoration: const InputDecoration(
+                        labelText: '質問内容 (例: 体調が悪いですか？)',
+                        border: OutlineInputBorder(),
+                        fillColor: Colors.white,
+                        filled: true,
+                      ),
+                      maxLines: 2,
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      '回答の選択肢:',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    ),
+                    const SizedBox(height: 8),
+                    // 選択肢の入力欄を動的にリスト表示
+                    ListView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: _optionControllers.length + 1,
+                      itemBuilder: (context, index) {
+                        // 最後は「＋追加」ボタン
+                        if (index == _optionControllers.length) {
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 8.0),
+                            child: OutlinedButton.icon(
+                              onPressed: _addOption,
+                              icon: const Icon(Icons.add),
+                              label: const Text('選択肢を追加'),
+                            ),
+                          );
+                        }
+                        // 各選択肢の入力欄と削除ボタン
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8.0),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: _optionControllers[index],
+                                  decoration: InputDecoration(
+                                    labelText: '選択肢 ${index + 1}',
+                                    border: const OutlineInputBorder(),
+                                    fillColor: Colors.white,
+                                    filled: true,
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 8,
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.remove_circle_outline,
+                                  color: Colors.red,
+                                ),
+                                onPressed: () {
+                                  if (_optionControllers.length > 1) {
+                                    setState(() {
+                                      _optionControllers[index].dispose();
+                                      _optionControllers.removeAt(index);
+                                    });
+                                  }
+                                },
+                              ),
+                            ],
                           ),
-                          IconButton(
-                            icon: const Icon(
-                              Icons.remove_circle_outline,
-                              color: Colors.red,
-                            ),
-                            onPressed: () {
-                              if (_optionControllers.length > 1) {
-                                setState(() {
-                                  _optionControllers[index].dispose();
-                                  _optionControllers.removeAt(index);
-                                });
-                              }
-                            },
-                          ),
-                        ],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    ElevatedButton.icon(
+                      onPressed: _saveQuestion,
+                      icon: const Icon(Icons.save, size: 20),
+                      label: const Text(
+                        '質問を保存',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                       ),
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(height: 16),
-              ElevatedButton.icon(
-                onPressed: _saveQuestion,
-                icon: const Icon(Icons.save, size: 20),
-                label: const Text(
-                  '質問を保存',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blue,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  elevation: 3,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.blue,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        elevation: 3,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -861,7 +1056,22 @@ class _EditQuestionScreenState extends State<EditQuestionScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('質問を編集'), backgroundColor: Colors.white),
+      appBar: AppBar(
+        title: const Text(
+          '質問を編集',
+          style: TextStyle(
+            color: Color(0xFF1A1A1A),
+            fontSize: 20.0,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        toolbarHeight: 56.0,
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        foregroundColor: const Color(0xFF1A1A1A),
+        elevation: 0,
+        centerTitle: true,
+      ),
       body: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
@@ -870,89 +1080,95 @@ class _EditQuestionScreenState extends State<EditQuestionScreen> {
             colors: [Color(0xFFFFFFFF), Color(0xFFFFBFDF)],
           ),
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(16.0),
+        child: SingleChildScrollView(
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TextField(
-                controller: _questionController,
-                decoration: const InputDecoration(
-                  labelText: '質問内容',
-                  border: OutlineInputBorder(),
-                  fillColor: Colors.white,
-                  filled: true,
-                ),
-                maxLines: 2,
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                '回答の選択肢:',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-              ),
-              const SizedBox(height: 8),
-              Expanded(
-                child: ListView.builder(
-                  itemCount: _optionControllers.length + 1,
-                  itemBuilder: (context, index) {
-                    if (index == _optionControllers.length) {
-                      return Padding(
-                        padding: const EdgeInsets.only(top: 8.0),
-                        child: OutlinedButton.icon(
-                          onPressed: _addOption,
-                          icon: const Icon(Icons.add),
-                          label: const Text('選択肢を追加'),
-                        ),
-                      );
-                    }
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 8.0),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _optionControllers[index],
-                              decoration: InputDecoration(
-                                labelText: '選択肢 ${index + 1}',
-                                border: const OutlineInputBorder(),
-                                fillColor: Colors.white,
-                                filled: true,
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            icon: const Icon(
-                              Icons.remove_circle_outline,
-                              color: Colors.red,
-                            ),
-                            onPressed: () {
-                              if (_optionControllers.length > 1) {
-                                setState(() {
-                                  _optionControllers[index].dispose();
-                                  _optionControllers.removeAt(index);
-                                });
-                              }
-                            },
-                          ),
-                        ],
+              buildQuickChatUserHeader(context),
+              Padding(
+                padding: const EdgeInsets.all(16.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: _questionController,
+                      decoration: const InputDecoration(
+                        labelText: '質問内容',
+                        border: OutlineInputBorder(),
+                        fillColor: Colors.white,
+                        filled: true,
                       ),
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(height: 16),
-              ElevatedButton.icon(
-                onPressed: _updateQuestion,
-                icon: const Icon(Icons.save, size: 20),
-                label: const Text(
-                  '質問を更新',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blue,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  elevation: 3,
+                      maxLines: 2,
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      '回答の選択肢:',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    ),
+                    const SizedBox(height: 8),
+                    ListView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: _optionControllers.length + 1,
+                      itemBuilder: (context, index) {
+                        if (index == _optionControllers.length) {
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 8.0),
+                            child: OutlinedButton.icon(
+                              onPressed: _addOption,
+                              icon: const Icon(Icons.add),
+                              label: const Text('選択肢を追加'),
+                            ),
+                          );
+                        }
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8.0),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: _optionControllers[index],
+                                  decoration: InputDecoration(
+                                    labelText: '選択肢 ${index + 1}',
+                                    border: const OutlineInputBorder(),
+                                    fillColor: Colors.white,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.remove_circle_outline,
+                                  color: Colors.red,
+                                ),
+                                onPressed: () {
+                                  if (_optionControllers.length > 1) {
+                                    setState(() {
+                                      _optionControllers[index].dispose();
+                                      _optionControllers.removeAt(index);
+                                    });
+                                  }
+                                },
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    ElevatedButton.icon(
+                      onPressed: _updateQuestion,
+                      icon: const Icon(Icons.save, size: 20),
+                      label: const Text(
+                        '質問を更新',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.blue,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        elevation: 3,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -1013,8 +1229,20 @@ class _EditCannedResponseScreenState extends State<EditCannedResponseScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('定型文を編集'),
+        title: const Text(
+          '定型文を編集',
+          style: TextStyle(
+            color: Color(0xFF1A1A1A),
+            fontSize: 20.0,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        toolbarHeight: 56.0,
         backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        foregroundColor: const Color(0xFF1A1A1A),
+        elevation: 0,
+        centerTitle: true,
       ),
       body: Container(
         decoration: const BoxDecoration(
@@ -1024,63 +1252,66 @@ class _EditCannedResponseScreenState extends State<EditCannedResponseScreen> {
             colors: [Color(0xFFFFFFFF), Color(0xFFFFBFDF)],
           ),
         ),
-        child: Column(
-          children: [
-            // --- 1. 新しいボタンを作るための入力エリア ---
-            Container(
-              color: Colors.blue[50],
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    '新しい定型文を追加',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      SizedBox(
-                        width: 80,
-                        child: TextField(
-                          controller: _iconController,
-                          decoration: const InputDecoration(
-                            labelText: '絵文字',
-                            border: OutlineInputBorder(),
-                            fillColor: Colors.white,
-                            filled: true,
-                          ),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 24),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: _textController,
-                          decoration: const InputDecoration(
-                            labelText: 'テキスト',
-                            border: OutlineInputBorder(),
-                            fillColor: Colors.white,
-                            filled: true,
+        child: SingleChildScrollView(
+          child: Column(
+            children: [
+              buildQuickChatUserHeader(context),
+              // --- 1. 新しいボタンを作るための入力エリア ---
+              Container(
+                color: Colors.blue[50],
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      '新しい定型文を追加',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        SizedBox(
+                          width: 80,
+                          child: TextField(
+                            controller: _iconController,
+                            decoration: const InputDecoration(
+                              labelText: '絵文字',
+                              border: OutlineInputBorder(),
+                              fillColor: Colors.white,
+                              filled: true,
+                            ),
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 24),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  ElevatedButton.icon(
-                    onPressed: _addCannedResponse,
-                    icon: const Icon(Icons.add),
-                    label: const Text('追加'),
-                  ),
-                ],
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextField(
+                            controller: _textController,
+                            decoration: const InputDecoration(
+                              labelText: 'テキスト',
+                              border: OutlineInputBorder(),
+                              fillColor: Colors.white,
+                              filled: true,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    ElevatedButton.icon(
+                      onPressed: _addCannedResponse,
+                      icon: const Icon(Icons.add),
+                      label: const Text('追加'),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const Divider(height: 1),
-            // --- 2. 既存のボタン一覧。ゴミ箱アイコンで消せます ---
-            Expanded(
-              child: ListView.builder(
+              const Divider(height: 1),
+              // --- 2. 既存のボタン一覧。ゴミ箱アイコンで消せます ---
+              ListView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
                 itemCount: cannedResponses.length,
                 itemBuilder: (context, index) {
                   final response = cannedResponses[index];
@@ -1104,8 +1335,8 @@ class _EditCannedResponseScreenState extends State<EditCannedResponseScreen> {
                   );
                 },
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1168,6 +1399,19 @@ class ChatBubble extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(message.text, style: const TextStyle(fontSize: 16)),
+                // 強調バー使用時のみ、強度(%)を小さく表示
+                if (message.intensityPercent != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      '${message.intensityPercent}%',
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: Colors.green[700],
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
                 const SizedBox(height: 4),
                 // 送信時刻を小さく表示
                 Text(
@@ -1213,7 +1457,7 @@ class ChatBubble extends StatelessWidget {
   }
 }
 
-/// 回答者が使う「入力欄 ＋ 絵文字ボタン」の一式
+/// 回答者が使う「入力欄 ＋ 絵文字ボタン ＋ 感情強調バー」の一式
 class RespondentInput extends StatefulWidget {
   const RespondentInput({super.key});
 
@@ -1225,11 +1469,123 @@ class _RespondentInputState extends State<RespondentInput> {
   // 入力された文字を管理するコントローラー
   final TextEditingController _textController = TextEditingController();
 
-  /// メッセージを送信し、入力欄を空にします
+  // --- 感情強調バー用のState ---
+  // 普段は畳んでおき、トグルで上に向かって表示切替
+  bool _isExpanded = false;
+  // スライダーの値（0.0〜1.0）。デフォルトは中間の0.5
+  double _emotionIntensity = 0.5;
+  // 直前にタップ・追加された定型文ターゲット
+  String? _lastAppendedTarget;
+
+  // --- 絵文字エリア全体の折りたたみ用State ---
+  bool _isEmojiCollapsed = false;
+
+  /// メッセージを送信し、入力欄を空にします（青い送信ボタンで一括送信）
   void _sendMessage() {
-    if (_textController.text.trim().isEmpty) return;
-    context.read<ChatProvider>().sendMessage(_textController.text.trim());
-    _textController.clear();
+    final baseText = _textController.text.trim();
+
+    if (baseText.isEmpty) return;
+
+    // 個別の（%）が含まれておらず、強調バーが開いている場合のみ全体強度パーセントを付与
+    final int? intensityPercent =
+        (_isExpanded && !_isEmojiCollapsed && !baseText.contains('%'))
+            ? (_emotionIntensity * 100).round()
+            : null;
+
+    context
+        .read<ChatProvider>()
+        .sendMessage(baseText, intensityPercent: intensityPercent);
+
+    // リセット
+    setState(() {
+      _textController.clear();
+      _lastAppendedTarget = null;
+      _emotionIntensity = 0.5;
+    });
+  }
+
+  /// スライダーの値から現在の強度ラベルを取得します
+  String _getIntensityLabel(double intensity) {
+    if (intensity <= 0.33) {
+      return '少し';
+    } else if (intensity >= 0.67) {
+      return 'すごく';
+    } else {
+      return 'ふつう';
+    }
+  }
+
+  /// 絵文字（定型文）を入力欄に追加するメソッド
+  void _appendCannedResponse(String responseText) {
+    final currentText = _textController.text;
+    String newText;
+    if (currentText.trim().isEmpty) {
+      newText = responseText;
+    } else {
+      newText = '$currentText $responseText';
+    }
+
+    setState(() {
+      _lastAppendedTarget = responseText;
+      _textController.text = newText;
+      // カーソルを入力位置の末尾に移動
+      _textController.selection = TextSelection.fromPosition(
+        TextPosition(offset: _textController.text.length),
+      );
+    });
+  }
+
+  /// 現在のスライダー値（%）を対象の定型文/入力テキストに適用します
+  void _applyIntensity() {
+    final target = _lastAppendedTarget;
+    final percent = (_emotionIntensity * 100).round();
+    final tag = '（$percent%）';
+    String currentText = _textController.text;
+
+    if (currentText.trim().isEmpty) return;
+
+    if (target != null && target.isNotEmpty && currentText.contains(target)) {
+      final regExp = RegExp(RegExp.escape(target) + r'(?:（\d+%）|\(\d+%\))?');
+      if (regExp.hasMatch(currentText)) {
+        currentText = currentText.replaceFirst(regExp, '$target$tag');
+      }
+    } else {
+      final regExp = RegExp(r'(?:（\d+%）|\(\d+%\))+$');
+      if (regExp.hasMatch(currentText.trimRight())) {
+        currentText = currentText.trimRight().replaceAll(regExp, tag);
+      } else {
+        currentText = '$currentText$tag';
+      }
+    }
+
+    setState(() {
+      _textController.text = currentText;
+      _textController.selection = TextSelection.fromPosition(
+        TextPosition(offset: _textController.text.length),
+      );
+    });
+  }
+
+  /// 対象の定型文/入力テキストから強度パーセント（%）設定を解除します
+  void _clearIntensity() {
+    final target = _lastAppendedTarget;
+    String currentText = _textController.text;
+
+    if (currentText.trim().isEmpty) return;
+
+    if (target != null && target.isNotEmpty && currentText.contains(target)) {
+      final regExp = RegExp(RegExp.escape(target) + r'(?:（\d+%）|\(\d+%\))');
+      currentText = currentText.replaceAll(regExp, target);
+    } else {
+      currentText = currentText.replaceAll(RegExp(r'(?:（\d+%）|\(\d+%\))'), '');
+    }
+
+    setState(() {
+      _textController.text = currentText;
+      _textController.selection = TextSelection.fromPosition(
+        TextPosition(offset: _textController.text.length),
+      );
+    });
   }
 
   @override
@@ -1246,15 +1602,257 @@ class _RespondentInputState extends State<RespondentInput> {
     return Container(
       color: Colors.grey[100],
       padding: const EdgeInsets.all(8.0),
-      child: Column(
-        mainAxisSize: MainAxisSize.min, // 自分の内容に合わせて最低限の高さになります
-        children: [
-          // --- メッセージの自由入力欄 ---
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeInOut,
+        alignment: Alignment.bottomCenter,
+        child: Column(
+          mainAxisSize: MainAxisSize.min, // 自分の内容に合わせて最低限の高さになります
+          children: [
+            // --- 0. 「絵文字を畳む」 / 「絵文字を展開」トグルボタン (一番上) ---
+            InkWell(
+              onTap: () {
+                setState(() {
+                  _isEmojiCollapsed = !_isEmojiCollapsed;
+                });
+              },
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  vertical: 6,
+                  horizontal: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.blue[50],
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.blue[200]!),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      _isEmojiCollapsed
+                          ? Icons.keyboard_arrow_up
+                          : Icons.keyboard_arrow_down,
+                      color: Colors.blue[800],
+                      size: 18,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      _isEmojiCollapsed ? '↑ 絵文字を展開' : '↓ 絵文字を畳む',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: Colors.blue[800],
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+
+            // --- 1. 強調バーセクション (絵文字エリア展開時のみ表示) ---
+            if (!_isEmojiCollapsed) ...[
+              if (_isExpanded) ...[
+                // 1-a. 「↓ 強調バーを閉じる」ボタン
+                InkWell(
+                  onTap: () {
+                    setState(() {
+                      _isExpanded = false;
+                    });
+                  },
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 6,
+                      horizontal: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.green[50],
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.green[300]!),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.keyboard_arrow_down,
+                          color: Colors.green[800],
+                          size: 20,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          '↓ 強調バーを閉じる',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Colors.green[800],
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                // 1-b. 感情強調スライダー ＆ 「適用」「解除」ボタン
+                Container(
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.green[200]!),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.grey.withOpacity(0.15),
+                        blurRadius: 4,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          const Text(
+                            '少し',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Expanded(
+                            child: Slider(
+                              value: _emotionIntensity,
+                              onChanged: (value) {
+                                setState(() {
+                                  _emotionIntensity = value;
+                                });
+                              },
+                              min: 0.0,
+                              max: 1.0,
+                              divisions: 10,
+                              activeColor: Colors.green,
+                              inactiveColor: Colors.green[100],
+                              label: '${(_emotionIntensity * 100).round()}%',
+                            ),
+                          ),
+                          const Text(
+                            'すごく',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      // 「適用」「解除」ボタン行
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              onPressed: _applyIntensity,
+                              icon: const Icon(
+                                Icons.check_circle_outline,
+                                size: 16,
+                              ),
+                              label: Text(
+                                '適用 (${(_emotionIntensity * 100).round()}%)',
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.green,
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 8,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          ElevatedButton.icon(
+                            onPressed: _clearIntensity,
+                            icon: const Icon(Icons.highlight_off, size: 16),
+                            label: const Text('解除'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.grey[200],
+                              foregroundColor: Colors.black87,
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 8,
+                                horizontal: 16,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ] else ...[
+                // --- 折りたたみ時: 「↑ 強調バーはこちら」トグルボタン ---
+                InkWell(
+                  onTap: () {
+                    setState(() {
+                      _isExpanded = true;
+                    });
+                  },
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 8,
+                      horizontal: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.green[50],
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.green[300]!),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.keyboard_arrow_up,
+                          color: Colors.green[800],
+                          size: 20,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          '↑ 強調バーはこちら',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Colors.green[800],
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 8),
+            ],
+
+          // --- 3. 自由にメッセージ入力欄（右側の青いボタンで一括送信） ---
           Row(
             children: [
               Expanded(
                 child: TextField(
                   controller: _textController,
+                  minLines: 1,
+                  maxLines: 3,
+                  keyboardType: TextInputType.multiline,
                   decoration: InputDecoration(
                     hintText: '自由にメッセージを入力...',
                     border: OutlineInputBorder(
@@ -1274,6 +1872,7 @@ class _RespondentInputState extends State<RespondentInput> {
               IconButton(
                 onPressed: _sendMessage,
                 icon: const Icon(Icons.send),
+                tooltip: '送信',
                 style: IconButton.styleFrom(
                   backgroundColor: Colors.blue,
                   foregroundColor: Colors.white,
@@ -1281,86 +1880,97 @@ class _RespondentInputState extends State<RespondentInput> {
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          // --- 絵文字ボタン（定型文）のグリッド表示 ---
-          GridView.builder(
-            // `shrinkWrap: true` にすることで、グリッドが持つ内容の高さまで広がります
-            // `NeverScrollableScrollPhysics` で自分ではスクロールせず、親に任せます
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3, // 横に3つ並べる
-              childAspectRatio: 1.5, // ボタンの横長具合
-              crossAxisSpacing: 8,
-              mainAxisSpacing: 8,
-            ),
-            itemCount: cannedResponses.length + 1, // ボタンの数（＋1は「追加」ボタン分）
-            itemBuilder: (context, index) {
-              // リストの最後に「＋追加」ボタンを置きます
-              if (index == cannedResponses.length) {
-                return ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.blue[50],
-                    foregroundColor: Colors.blue,
-                    elevation: 2,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => const EditCannedResponseScreen(),
+
+          // --- 4. 絵文字選択 (グリッド表示、展開時のみ、80%上限を超えないようエリア内のみスクロール) ---
+          if (!_isEmojiCollapsed) ...[
+            const SizedBox(height: 8),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(context).size.height * 0.32,
+              ),
+              child: GridView.builder(
+                shrinkWrap: true,
+                physics: const BouncingScrollPhysics(),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3, // 横に3つ並べる
+                  childAspectRatio: 1.5, // ボタンの横長具合
+                  crossAxisSpacing: 8,
+                  mainAxisSpacing: 8,
+                ),
+                itemCount: cannedResponses.length + 1, // ボタンの数（＋1は「追加」ボタン分）
+                itemBuilder: (context, index) {
+                  // リストの最後に「＋追加」ボタンを置きます
+                  if (index == cannedResponses.length) {
+                    return ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.blue[50],
+                        foregroundColor: Colors.blue,
+                        elevation: 2,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) =>
+                                const EditCannedResponseScreen(),
+                          ),
+                        );
+                      },
+                      child: const Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.add, size: 32),
+                          Text('追加', style: TextStyle(fontSize: 12)),
+                        ],
                       ),
                     );
-                  },
-                  child: const Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.add, size: 32),
-                      Text('追加', style: TextStyle(fontSize: 12)),
-                    ],
-                  ),
-                );
-              }
+                  }
 
-              // それ以外は保存されている絵文字ボタン
-              final response = cannedResponses[index];
-              return ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: Colors.black,
-                  elevation: 2,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onPressed: () {
-                  // ボタンが押されたらその定型文を即送信
-                  context.read<ChatProvider>().sendMessage(response.text);
-                },
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(response.icon, style: const TextStyle(fontSize: 24)),
-                    const SizedBox(height: 4),
-                    Text(
-                      response.text,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 12),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                  // それ以外は保存されている絵文字ボタン
+                  final response = cannedResponses[index];
+                  return ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: Colors.black,
+                      elevation: 2,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
-                  ],
-                ),
-              );
-            },
-          ),
+                    onPressed: () {
+                      // 絵文字ボタンを押すとメッセージ入力欄に内容を追加入力
+                      _appendCannedResponse(response.text);
+                    },
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          response.icon,
+                          style: const TextStyle(fontSize: 24),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          response.text,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 12),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
         ],
       ),
-    );
-  }
+    ),
+  );
+}
 }
 
 /// 質問者が使う「入力欄 ＋ 保存済み質問リスト」の一式
@@ -1403,6 +2013,9 @@ class _QuestionerInputState extends State<QuestionerInput> {
               Expanded(
                 child: TextField(
                   controller: _textController,
+                  minLines: 1,
+                  maxLines: 3,
+                  keyboardType: TextInputType.multiline,
                   decoration: InputDecoration(
                     hintText: '自由にメッセージを入力...',
                     border: OutlineInputBorder(
@@ -1462,7 +2075,7 @@ class _QuestionerInputState extends State<QuestionerInput> {
             ],
           ),
           const Divider(height: 8),
-          // --- 保存された質問のカードリスト ---
+          // --- 保存された質問のカードリスト (入力エリアが80%を超えないようリスト内のみスクロール可能) ---
           savedQuestions.isEmpty
               ? const Center(
                 child: Padding(
@@ -1473,18 +2086,22 @@ class _QuestionerInputState extends State<QuestionerInput> {
                   ),
                 ),
               )
-              : ListView.builder(
-                shrinkWrap: true, // リストの中身の高さまで広げる
-                physics: const NeverScrollableScrollPhysics(), // 自分ではスクロールしない
-                itemCount: savedQuestions.length,
-                itemBuilder: (context, index) {
-                  final question = savedQuestions[index];
-                  return Card(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    elevation: 1,
-                    child: Padding(
-                      padding: const EdgeInsets.all(12.0),
-                      child: Column(
+              : ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(context).size.height * 0.35,
+                ),
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  physics: const BouncingScrollPhysics(),
+                  itemCount: savedQuestions.length,
+                  itemBuilder: (context, index) {
+                    final question = savedQuestions[index];
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      elevation: 1,
+                      child: Padding(
+                        padding: const EdgeInsets.all(12.0),
+                        child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
@@ -1539,6 +2156,7 @@ class _QuestionerInputState extends State<QuestionerInput> {
                   );
                 },
               ),
+            ),
         ],
       ),
     );
